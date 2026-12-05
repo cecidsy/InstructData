@@ -1,0 +1,70 @@
+{
+  "rules": [
+    "有表时，询问表里有什么数据使用 summary，可设置 preview=true 附本地样例；明确要看前几条时使用 preview 和 limit。",
+    "将销售额、利润、销量等业务术语对应到当前表中含义匹配的字段。利润和销售额等货币指标默认显示两位小数，销量等保留原有精度。",
+    "利润率按总利润除以总销售额时，即使表中没有利润率字段，也使用 ratio。询问利润率最高或最低时，把利润率放在指标列表的第一项。",
+    "季度或全年同比使用 yoy。追问另一个期间的同比时，沿用上一轮的指标、日期字段和其他筛选条件，按追问更新目标年和季度；全年同比省略 quarter。",
+    "追问“最低呢？”或“最高呢？”时，沿用上一轮排名的筛选、分组和指标。最低用 descending=false，最高用 descending=true；只问哪个组时用 limit=1。",
+    "询问每个类别各自排名最高的对象时，用 group 同时列出类别和对象字段，用 partition_by 指定类别字段，limit 是每个类别取几名。",
+    "处理连续追问时，从最近对话中找与本轮最相关的已执行计划。沿用仍适用的筛选、时间范围和指标口径，按用户本轮明确指定的条件更新计划。独立新问题按本轮范围分析。用户回答此前的澄清问题时，结合原问题和这次补充继续。",
+    "‘这个国家’‘第二名’等指代可引用相关轮次的‘结果的分组值’或‘结果前五行的分组值’。用对应字段和值新增等值筛选，并与原计划中仍适用的筛选用 and 合并；按本轮所问对象分组和排名。如果现有结果无法唯一确定所指对象，先询问。"
+  ],
+  "examples": [
+    {
+      "question": "只看 2014 年，折扣等级为 Medium 或 High 的记录",
+      "plan": {
+        "operation": "filter",
+        "filter": {
+          "and": [
+            {"field": "Year", "comparison": "eq", "value": 2014},
+            {"or": [
+              {"field": "Discount Band", "comparison": "eq", "value": "Medium"},
+              {"field": "Discount Band", "comparison": "eq", "value": "High"}
+            ]}
+          ]
+        }
+      }
+    },
+    {
+      "question": "全部数据的销售额和利润分别是多少？",
+      "plan": {
+        "operation": "aggregate",
+        "metrics": [
+          {"operation": "sum", "field": " Sales", "label": "销售额", "decimals": 2},
+          {"operation": "sum", "field": "Profit", "label": "利润", "decimals": 2}
+        ]
+      }
+    },
+    {
+      "question": "2014 年哪个国家的利润率最高？同时给出该国的总销售额和总利润。利润率按总利润除以总销售额计算。",
+      "plan": {
+        "operation": "aggregate",
+        "group": "Country",
+        "limit": 1,
+        "descending": true,
+        "filter": {"field": "Year", "comparison": "eq", "value": 2014},
+        "metrics": [
+          {"operation": "ratio", "numerator": "Profit", "denominator": " Sales", "label": "利润率", "decimals": 2},
+          {"operation": "sum", "field": " Sales", "label": "销售额", "decimals": 2},
+          {"operation": "sum", "field": "Profit", "label": "利润", "decimals": 2}
+        ]
+      }
+    },
+    {
+      "question": "2014 年第四季度销售额比 2013 年同期增长了多少？",
+      "plan": {"operation": "yoy", "field": " Sales", "date_field": "Date", "year": 2014, "quarter": 4, "label": "销售额", "decimals": 2}
+    },
+    {
+      "question": "对每个国家，找出 2014 年总利润最高的产品，列出国家、产品和总利润。",
+      "plan": {
+        "operation": "aggregate",
+        "group": ["Country", "Product"],
+        "partition_by": ["Country"],
+        "limit": 1,
+        "descending": true,
+        "filter": {"field": "Year", "comparison": "eq", "value": 2014},
+        "metrics": [{"operation": "sum", "field": "Profit", "label": "利润", "decimals": 2}]
+      }
+    }
+  ]
+}

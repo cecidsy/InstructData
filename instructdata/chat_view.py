@@ -2,7 +2,7 @@
 
 import streamlit as st
 
-from .chat import ChatResult, ModelConfig, environment_model, execute, model_plan
+from .chat import ChatResult, ModelConfig, conversation_entry, environment_model, execute, model_plan
 from .model_settings import load_model_settings, save_model_settings
 
 
@@ -63,9 +63,9 @@ def show_result(result, index):
                 chart = result.table.head(100)
                 if len(result.table) > len(chart):
                     st.caption("图表展示结果中的前 100 行。")
-                x, y = list(chart.columns)
+                x, *metrics = chart.columns
                 draw = {"bar": st.bar_chart, "line": st.line_chart, "scatter": st.scatter_chart}[result.chart]
-                draw(chart, x=x, y=y)
+                draw(chart, x=x, y=metrics[0] if len(metrics) == 1 else metrics)
         if result.download is not None:
             st.download_button(
                 "下载处理结果 (.xlsx)", result.download, file_name="处理结果.xlsx",
@@ -74,14 +74,15 @@ def show_result(result, index):
             )
 
 
-def show_chat(data, source_id, excel):
+def show_chat(data, source_id, excel, *, semantics=None):
     config = model_settings()
     if st.session_state.get("chat_source") != source_id:
         st.session_state.chat_source = source_id
         st.session_state.chat_history = []
-        st.session_state.chat_previous = None
+        st.session_state.chat_context = []
 
     history = st.session_state.chat_history
+    context = st.session_state.setdefault("chat_context", [])
     if not history:
         if data is None:
             st.info("从侧栏上传 Excel 或连接数据库并读取一张表，就可以开始问数。")
@@ -94,13 +95,14 @@ def show_chat(data, source_id, excel):
     if question and config is not None:
         with st.spinner("正在请求模型…"):
             try:
-                plan = model_plan(question, data, st.session_state.chat_previous, config=config,
-                                  previous_question=history[-1][0] if history else None, excel=excel and data is not None)
+                plan = model_plan(question, data, config=config, conversation=context,
+                                  excel=excel and data is not None, semantics=semantics)
                 result = execute(plan, data, excel)
-                if plan["operation"] != "reply":
-                    st.session_state.chat_previous = plan
             except (ValueError, TypeError, OverflowError) as error:
+                plan = None
                 result = ChatResult(str(error))
+            context.append(conversation_entry(question, plan, result))
+            del context[:-12]
             history.append((question, result))
             del history[:-12]
     for index, (prompt, result) in enumerate(history):
